@@ -6,7 +6,11 @@ import type { Severity } from "./h1client.js";
 
 const ENDPOINT = "https://hackerone.com/graphql";
 const ATTACHMENT_FIELDS = "id _id file_name file_size content_type";
-const INTENT_FIELDS = `id _id agent_version title description impact state updated_at custom_fields
+// Keep routine intent reads bounded. Some programs expose very large custom-field
+// payloads, which can exceed the retained HTTP response budget even when the
+// report body itself is small. Fetch custom fields only when an update needs to
+// verify them.
+const INTENT_FIELDS = `id _id agent_version title description impact state updated_at
   team { id handle name } severity { rating calculation_method }
   structured_scope { id asset_identifier } weakness { id name external_id }
   attachments { ${ATTACHMENT_FIELDS} } report { id _id }`;
@@ -54,7 +58,7 @@ function intent(r: any) {
     id: String(r._id), graphql_id: r.id, agent_version: r.agent_version,
     title: r.title, description: r.description, impact: r.impact, state: r.state,
     updated_at: r.updated_at, program: r.team, severity: r.severity,
-    structured_scope: r.structured_scope, weakness: r.weakness, custom_fields: r.custom_fields,
+    structured_scope: r.structured_scope, weakness: r.weakness, custom_fields: r.custom_fields ?? null,
     attachments: (r.attachments ?? []).map(attachment),
     report_id: r.report?._id == null ? null : String(r.report._id),
     url: `https://hackerone.com/hai/report_assistant/${r._id}?v2=1`,
@@ -106,14 +110,31 @@ export class ReportAssistantV2 {
     }
     let text = response.response_preview?.text;
     if (response.response_preview?.truncated) {
-      const bodyResult = await this.call("exchange_body", {
-        project_id: this.config.projectId, exchange_id: response.exchange_id,
-        side: "response", max_bytes: 1_048_576,
-      });
-      if (bodyResult.truncated || bodyResult.available === false) {
-        throw new Error("V2 response is incomplete; inspect server-side state before retrying. No retry was attempted.");
+      const chunks: string[] = [];
+      let offset = 0;
+      let complete = false;
+      while (!complete) {
+        const bodyResult = await this.call("exchange_body", {
+          project_id: this.config.projectId, exchange_id: response.exchange_id,
+          side: "response", offset, max_bytes: 65_536,
+        });
+        if (bodyResult.available === false || typeof bodyResult.preview !== "string") {
+          throw new Error("V2 response is incomplete; inspect server-side state before retrying. No retry was attempted.");
+        }
+        chunks.push(bodyResult.preview);
+        if (chunks.reduce((total, chunk) => total + chunk.length, 0) > 1_048_576) {
+          throw new Error("V2 response exceeds the 1 MiB safety limit; inspect server-side state before retrying. No retry was attempted.");
+        }
+        complete = !bodyResult.truncated;
+        if (!complete) {
+          const next = Number(bodyResult.next_offset);
+          if (!Number.isSafeInteger(next) || next <= offset) {
+            throw new Error("V2 response pagination is incomplete; inspect server-side state before retrying. No retry was attempted.");
+          }
+          offset = next;
+        }
       }
-      text = bodyResult.preview;
+      text = chunks.join("");
     }
     let result;
     try { result = JSON.parse(text); }
@@ -232,9 +253,15 @@ export class ReportAssistantV2 {
     for (const [key, relationship] of [["structured_scope_id", "structured_scope"], ["weakness_id", "weakness"]] as const) {
       if (fields[key] !== undefined && (saved[relationship]?.id ?? null) !== fields[key]) throw new Error(`V2 ${key} save did not verify. Review the draft; no retry was attempted.`);
     }
-    if (fields.custom_field_values !== undefined && !fields.custom_field_values.every((f) =>
-      (saved.custom_fields ?? []).some((s: any) => Number(s.custom_field_attribute_id) === f.custom_field_attribute_id && s.value === f.value))) {
-      throw new Error("V2 custom-field save did not verify. Review the draft; no retry was attempted.");
+    if (fields.custom_field_values !== undefined) {
+      const customData = await this.query(`query H1V2IntentCustomFields($id: Int!) {
+        report_intent(id: $id) { custom_fields }
+      }`, { id: numericId(id) });
+      const customFields = customData.report_intent?.custom_fields ?? [];
+      if (!fields.custom_field_values.every((f) =>
+        customFields.some((s: any) => Number(s.custom_field_attribute_id) === f.custom_field_attribute_id && s.value === f.value))) {
+        throw new Error("V2 custom-field save did not verify. Review the draft; no retry was attempted.");
+      }
     }
     return { ...intent(saved), update_verified: true };
   }
