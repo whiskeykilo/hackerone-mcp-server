@@ -817,6 +817,12 @@ export async function searchDisclosedReports(opts: DisclosedSearchOpts) {
         url: a.url ?? (disclosed ? `https://hackerone.com/reports/${r.id}` : null),
         reporter: r.relationships?.reporter?.data?.attributes?.username ?? null,
         program: r.relationships?.program?.data?.attributes?.handle ?? null,
+        // HackerOne's generated summary of the disclosed report. The Hacker API
+        // does not return the report body or comments of a report you did not
+        // take part in, so this is the only report text hacktivity offers.
+        ai_summary: disclosed
+          ? r.relationships?.report_generated_content?.data?.attributes?.hacktivity_summary ?? null
+          : null,
       };
     }),
   };

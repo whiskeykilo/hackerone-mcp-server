@@ -263,7 +263,9 @@ tool(
 tool(
   "search_disclosed_reports",
   "Search publicly disclosed reports (hacktivity) using HackerOne's Lucene query engine. " +
-    "Useful for prior art, seeing what a program pays for, and calibrating severity.",
+    "Useful for prior art, seeing what a program pays for, and calibrating severity. " +
+    "Each disclosed row includes ai_summary, HackerOne's generated summary; the API does not return " +
+    "the report body or comments of other people's reports, and get_report on one returns them empty.",
   {
     program: z.string().optional().describe("Program handle, e.g. 'stripe'"),
     query: z
