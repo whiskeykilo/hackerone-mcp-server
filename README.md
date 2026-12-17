@@ -189,6 +189,7 @@ report requires `confirm: true`.
 | `get_program_weaknesses` | Weakness/CWE types a program accepts |
 | `get_scope_exclusions` | Report categories excluded from rewards |
 | `search_disclosed_reports` | Search hacktivity with Lucene queries |
+| `get_disclosed_report` | Read the full public text of one disclosed report (body, summaries, public timeline) as a logged-out visitor: no credentials, disclosed only, 1 request/s, 30 per process, 429 honoured, local cache with sha256 and a 7-day re-read |
 | `validate_report` | Check a report you're about to file against live scope, weaknesses and exclusions |
 
 **Drafts and submission**

@@ -7,6 +7,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import * as h1 from "./h1client.js";
 import { intents } from "./intent-router.js";
 import { reportAssistantV2 } from "./h1v2.js";
+import { getDisclosedReport } from "./public-report.js";
 import { createRequire } from "node:module";
 
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
@@ -312,6 +313,28 @@ tool(
       .describe("1-based page. Hacktivity returns no pagination links, so page through with this."),
   },
   (p) => h1.searchDisclosedReports(p)
+);
+
+tool(
+  "get_disclosed_report",
+  "Read the full public text of one DISCLOSED HackerOne report, as a logged-out browser sees its " +
+    "public page: title, body (markdown; null for a limited disclosure), summaries, severity, weakness, " +
+    "bounty, program, asset, CVE ids, dates, and the public timeline in order. No credentials or cookies " +
+    "are sent. A report that is not public and disclosed returns only { disclosed: false, reason }. " +
+    "Two requests per report (the page data and its public timeline query), at most 1 per second and " +
+    "30 per server process; a 429 is honoured with Retry-After. Results are cached locally with " +
+    "fetched_at and sha256; an entry older than max_age_days (default 7) is re-read and cache.changed " +
+    "says whether the text changed. Use search_disclosed_reports to find ids.",
+  {
+    report_id: z.number().int().positive().describe("Disclosed report id"),
+    max_age_days: z
+      .number()
+      .positive()
+      .optional()
+      .describe("Re-read the live page when the cached copy is older than this (default 7)"),
+    refresh: z.boolean().optional().describe("Ignore the cache and re-read the live page"),
+  },
+  (params) => getDisclosedReport(params)
 );
 
 // ══ Validation ════════════════════════════════════════════════════
