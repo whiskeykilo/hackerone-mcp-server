@@ -14,6 +14,8 @@ const INTENT_FIELDS = `id _id agent_version title description impact state updat
   team { id handle name } severity { rating calculation_method }
   structured_scope { id asset_identifier } weakness { id name external_id }
   attachments { ${ATTACHMENT_FIELDS} } report { id _id }`;
+/** The newest assistant messages returned with a review. */
+const REVIEW_MESSAGES = 10;
 const ERROR_FIELDS = "errors { edges { node { message } } }";
 
 export type HuntProxyCall = (name: string, args: Record<string, unknown>) => Promise<any>;
@@ -195,6 +197,51 @@ export class ReportAssistantV2 {
     numericId(id);
     await this.status();
     return intent(await this.read(id));
+  }
+
+  /**
+   * Read the assistant's pre-submission review of one own draft, if it already ran.
+   * Two queries, no mutation: this never starts a check and never posts a message.
+   */
+  async review(id: string) {
+    numericId(id);
+    await this.status();
+    const found = await this.query(`query H1V2ReviewIntent($id: Int!) {
+      report_intent(id: $id) { _id agent_version state updated_at conversation { id } }
+    }`, { id: numericId(id) });
+    const draft = found.report_intent;
+    if (!draft) throw new Error(`Report intent ${id} was not found or is inaccessible.`);
+    const base = { id: String(draft._id), state: draft.state, updated_at: draft.updated_at };
+    const none = { ...base, review_status: "not_run", reviewed_at: null, draft_changed_since_review: null, checks: [], messages: [] };
+    if (!draft.conversation?.id) return none;
+    const data = await this.query(`query H1V2Review($id: ID!) {
+      conversation(id: $id) { ... on ConversationInterface {
+        entries { ... on ConversationEntryInterface { type data created_at actor { username } } }
+      } }
+    }`, { id: draft.conversation.id });
+    const entries: any[] = data.conversation?.entries ?? [];
+    const messages = entries
+      .filter((e) => e?.type === "ConversationEntries::Message" && e.actor?.username !== this.config.username)
+      .map((e) => ({ created_at: e.created_at, text: String(e.data?.message ?? "") }))
+      .filter((m) => m.text)
+      .slice(-REVIEW_MESSAGES);
+    const latest = entries
+      .filter((e) => e?.type === "ConversationEntries::ToolCall" && e.data?.tool_name === "run_pre_submission_review")
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+      .at(-1);
+    if (!latest) return { ...none, messages };
+    const checks = Array.isArray(latest.data.tool_output?.checks) ? latest.data.tool_output.checks : [];
+    return {
+      ...base,
+      review_status: latest.data.status ?? "unknown",
+      reviewed_at: latest.created_at,
+      // A save after the review makes it out of date. The page has to run the checks again.
+      draft_changed_since_review: Date.parse(draft.updated_at) > Date.parse(latest.created_at),
+      checks: checks.map((c: any) => ({
+        name: c.name, label: c.label, status: c.status, blocking: Boolean(c.blocking), description: c.description ?? null,
+      })),
+      messages,
+    };
   }
 
   private async editable(id: string) {

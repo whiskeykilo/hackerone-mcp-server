@@ -99,6 +99,15 @@ mutation DeleteReportIntentAttachmentsV2($input: DeleteReportIntentAttachmentsIn
 
 Input: `{ "report_intent_id": "<opaque ID>", "attachment_ids": ["<opaque attachment ID>"] }`.
 
+### Read the assistant's review
+
+`report_intent(id:)` has `conversation { id }`. `conversation(id:)` returns `entries`, a union: select its
+fields inside `... on ConversationEntryInterface`. The review is the newest entry of type
+`ConversationEntries::ToolCall` whose `data.tool_name` is `run_pre_submission_review`; its checks are in
+`data.tool_output.checks` (`name`, `label`, `status`, `blocking`, `description`). `get_report_intent_review_v2`
+reads it with queries only. Starting the checks is a different operation (the page posts a message to the
+assistant), and this server does not do it.
+
 ## Submission: observed client code only, not executed
 
 The shipped router contains `SubmitReportIntentV2Mutation`, calling `submitReportIntent` with `SubmitReportIntentInput` and `report_intent_id`. The UI flushes pending autosaves before submission. A production implementation should explicitly await and verify saved fields before any final submit request, require fresh explicit approval, never retry an ambiguous submission, and check for an existing report after an uncertain result.

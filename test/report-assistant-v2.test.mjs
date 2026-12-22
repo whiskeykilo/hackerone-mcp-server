@@ -294,3 +294,82 @@ test('optional factory reports missing configuration without changing the enviro
 }, () => {
   assert.throws(() => reportAssistantV2(), /V2 is optional.*H1_V2_HUNTPROXY_PROJECT_ID/);
 });
+
+// --- get_report_intent_review_v2 ---
+
+const reviewIntent = (overrides = {}) => ({
+  _id: '123', agent_version: 2, state: 'ready_to_submit', updated_at: '2020-01-01T10:00:00.000Z',
+  conversation: { id: 'conversation-gid' }, ...overrides,
+});
+const message = (username, text, created_at) => ({
+  type: 'ConversationEntries::Message', data: { message: text }, created_at, actor: { username },
+});
+const reviewCall = (created_at, data) => ({
+  type: 'ConversationEntries::ToolCall', created_at, actor: { username: 'assistant-bot' },
+  data: { tool_name: 'run_pre_submission_review', ...data },
+});
+function reviewHarness(intentRow, entries) {
+  return harness({
+    operation: ({ body_json: body }) => {
+      if (body.query.includes('query H1V2ReviewIntent(')) {
+        assert.deepEqual(body.variables, { id: 123 });
+        return response({ report_intent: intentRow });
+      }
+      assert.match(body.query, /query H1V2Review\(/);
+      // entries is a union: the server refuses fields selected on it directly.
+      assert.match(body.query, /entries \{ \.\.\. on ConversationEntryInterface \{/);
+      assert.deepEqual(body.variables, { id: 'conversation-gid' });
+      return response({ conversation: { entries } });
+    },
+  });
+}
+
+test('a review returns the newest checks and the assistant messages, with reads only', async () => {
+  const h = reviewHarness(reviewIntent(), [
+    message('assistant-bot', 'Hello', '2020-01-01T09:00:00.000Z'),
+    reviewCall('2020-01-01T10:05:00.000Z', {
+      status: 'completed',
+      tool_output: { checks: [
+        { name: 'quality', label: 'Report quality', status: 'failed', blocking: false, description: 'Shorten it.', extra: 1 },
+        { name: 'asset', label: 'Asset', status: 'passed', blocking: true },
+      ] },
+    }),
+    reviewCall('2020-01-01T09:30:00.000Z', { status: 'completed', tool_output: { checks: [] } }),
+    message('test-user', 'Run checks', '2020-01-01T10:04:00.000Z'),
+  ]);
+  const review = await h.client.review('123');
+  assert.equal(review.review_status, 'completed');
+  assert.equal(review.reviewed_at, '2020-01-01T10:05:00.000Z');
+  assert.equal(review.draft_changed_since_review, false);
+  assert.deepEqual(review.checks, [
+    { name: 'quality', label: 'Report quality', status: 'failed', blocking: false, description: 'Shorten it.' },
+    { name: 'asset', label: 'Asset', status: 'passed', blocking: true, description: null },
+  ]);
+  assert.deepEqual(review.messages.map((m) => m.text), ['Hello']);
+  assert.equal(h.writes().length, 0);
+  assert.equal(h.requests.length, 3);
+});
+
+test('a draft saved after the review is reported as changed', async () => {
+  const h = reviewHarness(reviewIntent({ updated_at: '2020-01-02T00:00:00.000Z' }), [
+    reviewCall('2020-01-01T10:05:00.000Z', { status: 'processing' }),
+  ]);
+  const review = await h.client.review('123');
+  assert.equal(review.review_status, 'processing');
+  assert.equal(review.draft_changed_since_review, true);
+  assert.deepEqual(review.checks, []);
+});
+
+for (const [name, row] of [['no review entry', reviewIntent()], ['no conversation', reviewIntent({ conversation: null })]]) {
+  test(`checks that nobody ran are not_run: ${name}`, async () => {
+    const h = reviewHarness(row, [message('assistant-bot', 'Hello', '2020-01-01T09:00:00.000Z')]);
+    const review = await h.client.review('123');
+    assert.equal(review.review_status, 'not_run');
+    assert.equal(h.writes().length, 0);
+  });
+}
+
+test('a review of an unknown draft or a wrong account is an error', async () => {
+  await assert.rejects(reviewHarness(null, []).client.review('123'), /not found/);
+  await assert.rejects(harness({ username: 'different-user' }).client.review('123'), /account mismatch/i);
+});

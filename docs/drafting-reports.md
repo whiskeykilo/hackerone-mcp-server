@@ -65,7 +65,7 @@ operation is based on the shipped V2 client but **has not been live-tested**;
 identity verification, program eligibility, and pre-submission checks still apply.
 
 Additional explicit V2 tools: `search_report_programs_v2`,
-`list_report_intents_v2`, `get_report_intent_v2`, `create_report_intent_v2`,
+`list_report_intents_v2`, `get_report_intent_v2`, `get_report_intent_review_v2`, `create_report_intent_v2`,
 `update_report_intent_v2`, `upload_intent_attachments_v2`,
 `delete_intent_attachment_v2`, and `submit_report_intent_v2`. `create_report_intent_v2`
 creates an empty draft; the normal `create_report_intent` also saves initial content.
