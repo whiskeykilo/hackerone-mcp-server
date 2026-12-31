@@ -173,7 +173,7 @@ report requires `confirm: true`.
 | Tool | What it does |
 |------|--------------|
 | `search_reports` | Filter your reports by keyword, program, severity, state, or `awaiting_reply` |
-| `get_report` | One report, optionally with its conversation or activity timeline |
+| `get_report` | One report, optionally with its conversation or activity timeline. For a duplicate, also the original's id, state, severity and submission date |
 | `analyze_report_patterns` | Your hunting patterns by severity, state, program and asset |
 | `get_earnings` / `get_payouts` / `get_balance` | Bounties, payout transactions, unpaid balance |
 | `get_hacker_profile` | Your username, reputation and signal |

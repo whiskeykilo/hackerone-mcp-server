@@ -98,6 +98,12 @@ A genuine 403 is none of the above and means something else entirely.
   `needs-more-info` or `program comment 2026-10-02`, and is `null` when
   nothing is needed. The rules in `src/awaiting.ts` err toward flagging, and a
   failed fetch also counts as awaiting.
+- **The original of a duplicate is on the single-report endpoint only.**
+  `relationships.duplicate_of` has the original's `state`, `severity_rating`,
+  `submitted_at` and `title`. It has no numeric severity score and nothing about
+  a bounty. The list endpoint has only `original_report_id`. Both are missing
+  when the program closed the report without naming an original. Reading the
+  original itself returns 403 unless you have access to it.
 - **Earnings have only `{amount, created_at}`.** The award detail and the
   originating report are on the `bounty` relationship, not on the earning.
 

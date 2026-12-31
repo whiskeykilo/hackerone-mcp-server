@@ -1,5 +1,6 @@
 import { readAttachmentFiles } from "./attachments.js";
 import { classifyAwaiting, type AwaitingVerdict } from "./awaiting.js";
+import { mapDuplicateOf } from "./duplicate.js";
 import { H1_BASE, h1FetchAll, h1Request, sleep } from "./http.js";
 
 export type Severity = "none" | "low" | "medium" | "high" | "critical";
@@ -187,6 +188,10 @@ function mapReportSummary(r: any) {
     program_posted_last: programPostedLast(r.attributes),
     asset: scope?.asset_identifier ?? null,
     program: r.relationships?.program?.data?.attributes?.handle ?? null,
+    // The list endpoint has the original's id but not its state or severity.
+    ...(r.attributes.state === "duplicate"
+      ? { original_report_id: r.attributes.original_report_id ?? null }
+      : {}),
     _vuln_info: r.attributes.vulnerability_information,
   };
 }
@@ -204,6 +209,7 @@ export async function getReport(reportId: string) {
     id: r.id,
     title: attrs.title,
     state: attrs.state,
+    duplicate_of: mapDuplicateOf(r),
     created_at: attrs.created_at,
     // "Reported on" in the UI. Differs from created_at when the report began
     // as a draft.

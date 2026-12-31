@@ -107,7 +107,8 @@ tool(
     "returned result where program_posted_last is true. With awaiting_reply, that GET happens " +
     "for every matching report where program_posted_last is true, before results are sliced. " +
     "Closed reports and reports where you spoke last cost nothing extra. Timelines are cached " +
-    "for 60s, so a get_report call right after is free.",
+    "for 60s, so a get_report call right after is free. A duplicate row has original_report_id " +
+    "only; the list endpoint does not return the original's state, so call get_report for that.",
   {
     query: z.string().optional().describe("Keyword matched against title, vulnerability info, and asset"),
     program: z.string().optional().describe("Program handle to filter by"),
@@ -141,7 +142,10 @@ tool(
   "Get a HackerOne report: vulnerability info, impact, severity, CVSS 4.0 vector and metrics, " +
     "bounty, attachments, and program. Optionally include the timeline in the same call — " +
     "activities and conversation come from this same request, so asking for them here costs " +
-    "nothing extra. Returns weakness_id as the CWE external_id (e.g. 'cwe-200'), which is NOT " +
+    "nothing extra. For a report closed as a duplicate, duplicate_of gives the original's id, state, " +
+    "submitted_at, severity and title (null for other reports); duplicate_of.unavailable gives the " +
+    "reason for each null field. Whether the original was awarded a bounty is never available. " +
+    "Returns weakness_id as the CWE external_id (e.g. 'cwe-200'), which is NOT " +
     "the numeric id submit_report wants.",
   {
     report_id: z.string().describe("The HackerOne report ID"),
