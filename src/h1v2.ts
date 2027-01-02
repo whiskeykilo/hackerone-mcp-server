@@ -11,7 +11,7 @@ const ATTACHMENT_FIELDS = "id _id file_name file_size content_type";
 // report body itself is small. Fetch custom fields only when an update needs to
 // verify them.
 const INTENT_FIELDS = `id _id agent_version title description impact state updated_at
-  team { id handle name } severity { rating calculation_method }
+  team { id handle name } severity { rating score calculation_method cvss_vector_string }
   structured_scope { id asset_identifier } weakness { id name external_id }
   attachments { ${ATTACHMENT_FIELDS} } report { id _id }`;
 /** The newest assistant messages returned with a review. */
@@ -31,6 +31,7 @@ export interface V2Update {
   description?: string;
   impact?: string;
   severity_rating?: Severity;
+  cvss_vector?: string;
   structured_scope_id?: string | null;
   weakness_id?: string | null;
   custom_field_values?: { custom_field_attribute_id: number; value: string }[];
@@ -65,6 +66,39 @@ function intent(r: any) {
     report_id: r.report?._id == null ? null : String(r.report._id),
     url: `https://hackerone.com/hai/report_assistant/${r._id}?v2=1`,
   };
+}
+
+const LEVELS = { N: "none", L: "low", H: "high" };
+/** CVSS v3 base metrics: the field and values of HackerOne's severity_hash, in vector order. */
+const CVSS3_METRICS: Record<string, [string, Record<string, string>]> = {
+  AV: ["attack_vector", { N: "network", A: "adjacent", L: "local", P: "physical" }],
+  AC: ["attack_complexity", { L: "low", H: "high" }],
+  PR: ["privileges_required", LEVELS],
+  UI: ["user_interaction", { N: "none", R: "required" }],
+  S: ["scope", { U: "unchanged", C: "changed" }],
+  C: ["confidentiality", LEVELS],
+  I: ["integrity", LEVELS],
+  A: ["availability", LEVELS],
+};
+const CVSS3_METHODS: Record<string, string> = { "3.0": "cvss_3_0_hackerone", "3.1": "cvss_3_1" };
+
+/** Turn a base vector into the calculator input. HackerOne computes the score and rating from it. */
+export function cvssSeverity(vector: string) {
+  const [, version, rest] = /^CVSS:(\d\.\d)\/(.+)$/.exec(vector.trim()) ?? [];
+  const method = CVSS3_METHODS[version];
+  if (!method) throw new Error("cvss_vector must start with CVSS:3.0/ or CVSS:3.1/. Set a CVSS 4.0 severity on the draft page. No write was sent.");
+  const given = rest.split("/").map((part) => part.split(":"));
+  const values = new Map(given.map(([metric, value]) => [metric, value]));
+  const hash: Record<string, string> = { calculation_method: method, type: method };
+  for (const [metric, [field, names]] of Object.entries(CVSS3_METRICS)) {
+    const value = values.get(metric) ?? "";
+    const name = Object.hasOwn(names, value) ? names[value] : undefined;
+    if (!name) throw new Error(`cvss_vector has no valid ${metric} metric. No write was sent.`);
+    hash[field] = name;
+  }
+  if (given.length !== 8) throw new Error("cvss_vector must hold exactly the eight base metrics, each once. No write was sent.");
+  const canonical = Object.keys(CVSS3_METRICS).map((metric) => `${metric}:${values.get(metric)}`).join("/");
+  return { method, hash, vector: `CVSS:${version}/${canonical}` };
 }
 
 /** HTTP-only web-session client. Never starts or controls a browser. */
@@ -276,9 +310,23 @@ export class ReportAssistantV2 {
       if (!["none", "low", "medium", "high", "critical"].includes(fields.severity_rating)) throw new Error("Invalid manual severity rating.");
       input.severity_hash = { calculation_method: "manual", type: "manual", rating: fields.severity_rating };
     }
+    const cvss = fields.cvss_vector === undefined ? undefined : cvssSeverity(fields.cvss_vector);
+    if (cvss) {
+      if (fields.severity_rating !== undefined) throw new Error("Give cvss_vector or severity_rating, not both: HackerOne derives the rating from the vector. No write was sent.");
+      input.severity_hash = cvss.hash;
+    }
     if (Object.keys(input).length === 1) throw new Error("Provide at least one field to update.");
     await this.status();
     const current = await this.editable(id);
+    if (cvss) {
+      const data = await this.query(`query H1V2SeverityMethods($id: Int!) {
+        report_intent(id: $id) { team { submission_requirements { severity_calculation_methods } } }
+      }`, { id: numericId(id) });
+      const methods = data.report_intent?.team?.submission_requirements?.severity_calculation_methods;
+      if (Array.isArray(methods) && !methods.includes(cvss.method)) {
+        throw new Error(`This program does not accept ${cvss.method}; it accepts ${methods.join(", ") || "no method"}. No write was sent.`);
+      }
+    }
     const available = new Set(current.attachments.map((a: any) => String(a._id)));
     for (const text of [fields.description, fields.impact]) {
       for (const match of text?.matchAll(/\{F(\d+)\}/g) ?? []) {
@@ -296,6 +344,9 @@ export class ReportAssistantV2 {
     }
     if (fields.severity_rating !== undefined && (saved.severity?.rating !== fields.severity_rating || saved.severity?.calculation_method !== "manual")) {
       throw new Error("V2 manual severity save did not verify. Review the draft; no retry was attempted.");
+    }
+    if (cvss && (saved.severity?.calculation_method !== cvss.method || saved.severity?.cvss_vector_string !== cvss.vector || typeof saved.severity?.score !== "number")) {
+      throw new Error("V2 CVSS severity save did not verify. Review the draft; no retry was attempted.");
     }
     for (const [key, relationship] of [["structured_scope_id", "structured_scope"], ["weakness_id", "weakness"]] as const) {
       if (fields[key] !== undefined && (saved[relationship]?.id ?? null) !== fields[key]) throw new Error(`V2 ${key} save did not verify. Review the draft; no retry was attempted.`);

@@ -66,6 +66,27 @@ Manual severity saved successfully as:
 
 `none` is a deliberate rating here, not an unset field. Do not infer the user's intended rating or silently default real reports to it. The UI also offers low, medium, high, and critical; only none was used for this synthetic test.
 
+A CVSS severity sends the method and the base metrics. The server computes `score`, `rating` and `cvss_vector_string`, so they are not sent:
+
+```json
+{
+  "severity_hash": {
+    "calculation_method": "cvss_3_0_hackerone",
+    "type": "cvss_3_0_hackerone",
+    "attack_vector": "network",
+    "attack_complexity": "low",
+    "privileges_required": "none",
+    "user_interaction": "none",
+    "scope": "unchanged",
+    "confidentiality": "none",
+    "integrity": "none",
+    "availability": "none"
+  }
+}
+```
+
+CVSS 3.1 is `cvss_3_1` with the same metrics (from the web client, not saved live). `team.submission_requirements.severity_calculation_methods` lists what a program accepts. CVSS 4.0 has other metrics and is not supported here.
+
 ### Upload
 
 The request uses the GraphQL multipart request format:

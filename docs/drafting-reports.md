@@ -9,7 +9,11 @@ V2 needs [HuntProxy](https://github.com/BehiSecc/HuntProxy); see the README for 
 ## Preferred: Report Assistant V2 over HTTP
 
 The normal intent tools now **prefer V2 when configured**. V2 can save title,
-description, impact, manual severity, asset, weakness, and attachments together.
+description, impact, severity, asset, weakness, and attachments together.
+Severity is a manual `severity_rating`, or a `cvss_vector` (`CVSS:3.0/...` or
+`CVSS:3.1/...`) where the program accepts that version. HackerOne computes the
+score and rating; a read returns them with the vector. A draft page that was
+already open can save its old severity back: reload it after an update.
 Routine requests use [HuntProxy](https://github.com/BehiSecc/HuntProxy)'s HTTP transport, **not browser automation**.
 A browser/human handoff may still be needed for initial login, expired sessions,
 or Cloudflare challenges. This is an unofficial web GraphQL integration and may
@@ -44,7 +48,7 @@ V1 cannot save are rejected rather than silently discarded. Never switch paths
 after a failed creation, upload, or submission.
 
 ```text
-create_report_intent(program_handle, title, description, impact, severity_rating)
+create_report_intent(program_handle, title, description, impact, severity_rating or cvss_vector)
   -> upload_intent_attachments(id, version: "v2", file_paths)
   -> update_report_intent(id, version: "v2", description containing returned {F...})
   -> get_report_intent(id, version: "v2")

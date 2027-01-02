@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ReportAssistantV2, reportAssistantV2 } from '../dist/h1v2.js';
+import { ReportAssistantV2, cvssSeverity, reportAssistantV2 } from '../dist/h1v2.js';
 
 const config = { projectId: 90, exchangeId: 269, username: 'test-user' };
 const endpoint = 'https://hackerone.com/graphql';
@@ -112,6 +112,60 @@ test('manual none severity persists with both manual markers', async () => {
   });
   assert.deepEqual((await h.client.update('123', { severity_rating: 'none' })).severity,
     { rating: 'none', calculation_method: 'manual' });
+});
+
+const VECTOR = 'CVSS:3.0/AV:N/AC:H/PR:L/UI:R/S:C/C:L/I:N/A:N';
+function cvssHarness({ methods = ['cvss_3_0_hackerone', 'manual'], keeps = true } = {}) {
+  let saved = false;
+  return harness({
+    read: () => draft(saved && keeps
+      ? { severity: { rating: 'low', score: 3, calculation_method: 'cvss_3_0_hackerone', cvss_vector_string: VECTOR } } : {}),
+    operation: ({ body_json }) => {
+      if (body_json.query.includes('query H1V2SeverityMethods')) {
+        return response({ report_intent: { team: { submission_requirements: methods && { severity_calculation_methods: methods } } } });
+      }
+      assert.deepEqual(body_json.variables.input, {
+        report_intent_id: gid,
+        severity_hash: {
+          calculation_method: 'cvss_3_0_hackerone', type: 'cvss_3_0_hackerone', attack_vector: 'network',
+          attack_complexity: 'high', privileges_required: 'low', user_interaction: 'required', scope: 'changed',
+          confidentiality: 'low', integrity: 'none', availability: 'none',
+        },
+      });
+      saved = true;
+      return response({ saveReportIntent: { was_successful: true } });
+    },
+  });
+}
+
+test('a CVSS 3.0 vector is saved as metrics and read back with score and vector', async () => {
+  for (const methods of [undefined, null]) {
+    const h = cvssHarness(methods === null ? { methods } : {});
+    // Another metric order is the same vector.
+    const result = await h.client.update('123', { cvss_vector: 'CVSS:3.0/S:C/AV:N/AC:H/PR:L/UI:R/C:L/I:N/A:N' });
+    assert.deepEqual(result.severity, { rating: 'low', score: 3, calculation_method: 'cvss_3_0_hackerone', cvss_vector_string: VECTOR });
+    assert.equal(h.writes().length, 1);
+  }
+});
+
+test('a CVSS save that does not stick, or a version the program refuses, is an error', async () => {
+  const dropped = cvssHarness({ keeps: false });
+  await assert.rejects(dropped.client.update('123', { cvss_vector: VECTOR }), /CVSS severity save did not verify/);
+  assert.equal(dropped.writes().length, 1);
+  const refused = cvssHarness({ methods: ['cvss_4_0'] });
+  await assert.rejects(refused.client.update('123', { cvss_vector: VECTOR }), /does not accept cvss_3_0_hackerone; it accepts cvss_4_0/);
+  assert.equal(refused.writes().length, 0);
+});
+
+test('a bad vector, or a vector with a manual rating, sends nothing', async () => {
+  for (const vector of ['', 'AV:N', VECTOR.replace('3.0', '4.0'), VECTOR.replace('/A:N', ''), VECTOR.replace('S:C', 'S:X'),
+    VECTOR + '/E:P', VECTOR + '/A:N', VECTOR.replace('AV:N', 'AV:constructor')]) {
+    const h = harness();
+    await assert.rejects(h.client.update('123', { cvss_vector: vector }), /cvss_vector/, vector);
+    assert.equal(h.calls.length, 0);
+  }
+  await assert.rejects(harness().client.update('123', { cvss_vector: VECTOR, severity_rating: 'low' }), /not both/);
+  assert.equal(cvssSeverity(VECTOR.replace('3.0', '3.1')).method, 'cvss_3_1');
 });
 
 for (const field of ['title', 'description', 'impact', 'severity_rating']) {

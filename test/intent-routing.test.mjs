@@ -21,7 +21,7 @@ test('V1 fallback is limited to completely absent V2 configuration',()=>withConf
  await assert.rejects(intents.get('123'),/Set H1_V2/);
 }));
 test('V1 fallback never silently drops requested V2-only fields',()=>withConfig({},async()=>{
- for(const fields of [{title:'title'},{impact:'impact'},{severity_rating:'none'},{structured_scope_id:'gid'}]) {
+ for(const fields of [{title:'title'},{impact:'impact'},{severity_rating:'none'},{cvss_vector:'CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N'},{structured_scope_id:'gid'}]) {
   await assert.rejects(intents.create({program_handle:'example',description:'test',...fields}),/fields were not silently dropped/);
   await assert.rejects(intents.update('123',fields),/No draft\/write was sent/);
  }
