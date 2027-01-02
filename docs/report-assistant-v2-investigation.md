@@ -87,6 +87,8 @@ A CVSS severity sends the method and the base metrics. The server computes `scor
 
 CVSS 3.1 is `cvss_3_1` with the same metrics (from the web client, not saved live). `team.submission_requirements.severity_calculation_methods` lists what a program accepts. CVSS 4.0 has other metrics and is not supported here.
 
+Submitting a draft clears the severity of the other open drafts on the same program. In saved reads, all four open drafts with a severity lost it across a submission on the same program, with `updated_at` unchanged, and all four on other programs kept it. The submitted report keeps its severity. The web client sends only the submitted draft's id, so the clearing appears to be server-side; the server code is not visible.
+
 ### Upload
 
 The request uses the GraphQL multipart request format:

@@ -14,6 +14,8 @@ Severity is a manual `severity_rating`, or a `cvss_vector` (`CVSS:3.0/...` or
 `CVSS:3.1/...`) where the program accepts that version. HackerOne computes the
 score and rating; a read returns them with the vector. A draft page that was
 already open can save its old severity back: reload it after an update.
+Submitting one draft clears the severity of the reporter's other open drafts on
+the same program: read them after a submission and set the severity again.
 Routine requests use [HuntProxy](https://github.com/BehiSecc/HuntProxy)'s HTTP transport, **not browser automation**.
 A browser/human handoff may still be needed for initial login, expired sessions,
 or Cloudflare challenges. This is an unofficial web GraphQL integration and may
